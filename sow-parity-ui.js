@@ -48,7 +48,7 @@ function sowHistoryTable(s){
 function repairSowSplitParity(id){
   const split=TanakaSowParity.splitParity(db,id);if(!split)throw Error('整理対象のカードがありません。開き直してください。');
   const expected=JSON.stringify(TanakaSowParity.pages(db,id));
-  form('母豚 '+sowIdentityLabel(id)+' · 産次の重複を整理',`<p>種付け ${esc(sowHistoryDate(split.mating))}、分娩 ${esc(sowHistoryDate(split.birthDate))}、出産数 ${split.birthCount??'未入力'}頭</p><p><strong>${split.from===split.to?split.to+'産目のまま、分娩前カードを整理':split.from+'産目 → '+split.to+'産目'}</strong></p><p>分娩前の${split.to}産目と、この分娩実績を同じ産次としてまとめます。元の2枚は整理前の記録として保存します。</p><p class="muted">過去の実分娩・出産数・離乳実績、現在の豚舎の頭数は変更しません。</p>`,'この内容で整理する',()=>{save(d=>TanakaSowParity.repairSplitParity(d,id,expected));sowParitySelection.delete(id);render();});
+  form('母豚 '+sowIdentityLabel(id)+' · 産次の重複を整理',`<p>種付け ${esc(sowHistoryDate(split.mating))}、分娩 ${esc(sowHistoryDate(split.birthDate))}、出産数 ${split.birthCount??'未入力'}頭${split.weanDate?' ／ 離乳 '+esc(sowHistoryDate(split.weanDate)):''}</p><p><strong>${split.from===split.to?split.to+'産目のまま、分娩前カードを整理':split.from+'産目 → '+split.to+'産目'}</strong></p><p>分娩前の${split.to}産目と、この分娩実績を同じ産次としてまとめます。元の2枚は整理前の記録として保存します。</p><p class="muted">過去の実分娩・出産数・離乳実績、現在の豚舎の頭数・廃豚予定の状態は変更しません。</p>`,'この内容で整理する',()=>{save(d=>TanakaSowParity.repairSplitParity(d,id,expected));sowParitySelection.delete(id);render();});
 }
 function editSowHistoryCell(id,key,name){
   const column=SOW_HISTORY_COLUMNS.find(c=>c[0]===name),p=TanakaSowParity.pages(db,id).find(p=>p.key===key);if(!p||!column)return;

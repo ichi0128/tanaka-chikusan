@@ -38,3 +38,16 @@ test('a previously corrected parity number still allows the empty baseline row t
  const rawLogs=JSON.stringify(d.logs),candidate=P.splitParity(d,'47');a.equal(candidate.from,6);a.equal(candidate.to,6);
  P.repairSplitParity(d,'47',JSON.stringify(P.pages(d,'47')));M.validate(d);a.deepEqual(Array.from(P.historyRows(d,'47'),p=>p.parity),[5,6]);a.equal(P.pages(d,'47')[0].card.birthCount,6);a.equal(JSON.stringify(d.logs),rawLogs);a.equal(s.parityCards.repairs[0].before.history.length,2);
 });
+
+test('a weaned cull candidate retains its cull state, completed litter and next-cycle waiting state',()=>{
+ const {c,M,P}=setup(),d=fixture(M),s=d.sows.find(s=>s.id==='47');s.cullCandidate=true;
+ const wean={key:'split-wean',id:'47',type:'離乳',date:'2026-11-25',roomKey:'r7',count:4,birthDate:'2026-11-02'};P.beforeRecord(d,'47',wean);d.logs.push(wean);
+ const oldStore=M.clone(s.parityCards),oldLogs=JSON.stringify(d.logs),oldRooms=JSON.stringify(M.replay(d).rooms),oldAnnual=JSON.stringify(c.TanakaAnnual.births(d)),candidate=P.splitParity(d,'47');
+ a.ok(candidate.waitingKey);a.equal(candidate.from,7);a.equal(candidate.to,6);a.equal(candidate.weanDate,'2026-11-25');
+ P.repairSplitParity(d,'47',JSON.stringify(P.pages(d,'47')));M.validate(d);
+ const pages=P.pages(d,'47');a.equal(pages[0].awaitingMating,true);a.equal(pages[0].parity,7);a.equal(pages[0].card.mating,'');a.equal(pages[0].card.weanDateActual,'2026-11-25');a.equal(pages[0].card.weanCount,4);
+ a.deepEqual(Array.from(P.historyRows(d,'47'),p=>p.parity),[5,6]);a.equal(pages[1].card.birthCount,6);a.equal(pages[1].card.weanCount,4);a.equal(pages[1].card.weanDateActual,'2026-11-25');a.equal(s.cullCandidate,true);
+ a.equal(JSON.stringify(d.logs),oldLogs);a.equal(JSON.stringify(M.replay(d).rooms),oldRooms);a.equal(JSON.stringify(c.TanakaAnnual.births(d)),oldAnnual);a.equal(P.splitParity(d,'47'),null);
+ a.equal(JSON.stringify(s.parityCards.repairs[0].before),JSON.stringify({history:oldStore.history,current:oldStore.current}));
+ const restored=M.migrate(JSON.parse(JSON.stringify(d))),cloud=new c.TanakaCloud.CloudStore({model:M});cloud.validate(restored);a.equal(P.pages(restored,'47')[0].awaitingMating,true);a.equal(P.pages(restored,'47')[1].parity,6);a.equal(restored.sows.find(s=>s.id==='47').cullCandidate,true);
+});

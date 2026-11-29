@@ -162,26 +162,32 @@ function beforeRecord(data,id,log){
 // Detect only the legacy pending-baseline split; never merge two actual births.
 function splitParity(data,id){
   const store=data.sows.find(s=>s.id===id)?.parityCards;if(!store)return null;
-  const all=pages(data,id),current=all[0],pending=all[1];
-  if(!current||current.awaitingMating||current.key!==store.current.key||!pending||pending.key!=='baseline'||pending.source!=='元カード'||pending.card.birthDateActual||pending.card.weanDateActual||pending.completedAt||pending.completionLogKey)return null;
+  const all=pages(data,id),waiting=all[0]?.awaitingMating?all[0]:null,current=all[waiting?1:0],pending=all[waiting?2:1],older=all.slice(waiting?3:2);
+  if(waiting&&(!store.current.awaitingMating||store.current.key!==waiting.key||waiting.completedKey!==current?.key||!store.history.some(p=>p.key===current?.key)))return null;
+  if(!current||current.awaitingMating||!waiting&&current.key!==store.current.key||!pending||pending.key!=='baseline'||pending.source!=='元カード'||pending.card.birthDateActual||pending.card.weanDateActual||pending.completedAt||pending.completionLogKey)return null;
   if(!['新しい産次','出産履歴'].includes(current.source)||!current.card.birthDateActual||number(pending.parity)===null||pending.parity<1||![pending.parity,pending.parity+1].includes(current.parity))return null;
-  if(!all.slice(2).some(p=>p.parity===pending.parity-1&&p.card.birthDateActual)||all.slice(2).some(p=>p.parity===pending.parity))return null;
+  if(!older.some(p=>p.parity===pending.parity-1&&p.card.birthDateActual)||older.some(p=>p.parity===pending.parity))return null;
   try{
     const anchor=current.card.matingDateOverride||current.card.birthDateActual,mating=M.matingDate(current.card.mating,anchor);
     if(mating!==M.matingDate(pending.card.mating,anchor)||mating>current.card.birthDateActual)return null;
     if(!current.card.due||!pending.card.due||M.matingDate(current.card.due,anchor)!==M.matingDate(pending.card.due,anchor))return null;
   }catch{return null;}
-  return {currentKey:current.key,pendingKey:pending.key,from:current.parity,to:pending.parity,mating:current.card.mating,birthDate:current.card.birthDateActual,birthCount:current.card.birthCount};
+  return {currentKey:current.key,pendingKey:pending.key,from:current.parity,to:pending.parity,mating:current.card.mating,birthDate:current.card.birthDateActual,birthCount:current.card.birthCount,weanDate:current.card.weanDateActual||'',waitingKey:waiting?.key||''};
 }
 function repairSplitParity(data,id,expected){
   if(JSON.stringify(pages(data,id))!==expected)throw Error('カードが更新されました。開き直してください。');
   const repair=splitParity(data,id);if(!repair)throw Error('安全に整理できる重複産次がありません。履歴を確認してください。');
-  const store=data.sows.find(s=>s.id===id).parityCards,before=clone({history:store.history,current:store.current}),current=pages(data,id)[0],savedAt=new Date().toISOString();
+  const store=data.sows.find(s=>s.id===id).parityCards,before=clone({history:store.history,current:store.current}),current=pages(data,id).find(p=>p.key===repair.currentKey),savedAt=new Date().toISOString();
   // Keep the complete original pages and keys for audit/JSON backup, while the
   // active history contains one row for this real pregnancy and birth.
   store.repairs=[...(store.repairs||[]),{kind:'pending-baseline-split',savedAt,...clone(repair),before,pages:clone(pages(data,id))}];
   store.history=store.history.filter(p=>p.key!==repair.pendingKey);
-  store.current={...clone(current),parity:repair.to,card:{...clone(current.card),parity:repair.to},capturedKeys:events(data,id).map(l=>l.key),updatedAt:savedAt};
+  const corrected={...clone(current),parity:repair.to,card:{...clone(current.card),parity:repair.to},updatedAt:savedAt};
+  if(repair.waitingKey){
+    store.history=store.history.map(p=>p.key===repair.currentKey?corrected:p);
+    // The next-cycle placeholder remains waiting; no mating/birth is invented.
+    store.current.parity=repair.to+1;store.current.card.parity=repair.to+1;store.current.updatedAt=savedAt;
+  }else store.current={...corrected,capturedKeys:events(data,id).map(l=>l.key)};
 }
 function edit(data,id,key,card,expected,matingEdited=false){
   const list=pages(data,id),old=list.find(p=>p.key===key);if(!old||JSON.stringify(old)!==expected)throw Error('カードが更新されました。開き直してください。');
