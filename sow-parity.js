@@ -164,7 +164,7 @@ function splitParity(data,id){
   const store=data.sows.find(s=>s.id===id)?.parityCards;if(!store)return null;
   const all=pages(data,id),current=all[0],pending=all[1];
   if(!current||current.awaitingMating||current.key!==store.current.key||!pending||pending.key!=='baseline'||pending.source!=='元カード'||pending.card.birthDateActual||pending.card.weanDateActual||pending.completedAt||pending.completionLogKey)return null;
-  if(!['新しい産次','出産履歴'].includes(current.source)||!current.card.birthDateActual||number(pending.parity)===null||pending.parity<1||current.parity!==pending.parity+1)return null;
+  if(!['新しい産次','出産履歴'].includes(current.source)||!current.card.birthDateActual||number(pending.parity)===null||pending.parity<1||![pending.parity,pending.parity+1].includes(current.parity))return null;
   if(!all.slice(2).some(p=>p.parity===pending.parity-1&&p.card.birthDateActual)||all.slice(2).some(p=>p.parity===pending.parity))return null;
   try{
     const anchor=current.card.matingDateOverride||current.card.birthDateActual,mating=M.matingDate(current.card.mating,anchor);

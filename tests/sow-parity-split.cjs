@@ -32,3 +32,9 @@ test('actual birth fills an existing upcoming baseline parity without archiving 
  a.equal(P.pages(d,'47')[0].parity,6);P.beforeRecord(d,'47',birth);d.logs.push(birth);M.validate(d);
  const rows=P.historyRows(d,'47');a.deepEqual(Array.from(rows,p=>p.parity),[5,6]);a.equal(rows[1].card.birthDateActual,'2026-11-02');a.equal(rows[1].card.birthCount,6);a.equal(rows[1].card.mating,'7/8');a.equal(P.splitParity(d,'47'),null);
 });
+
+test('a previously corrected parity number still allows the empty baseline row to be consolidated',()=>{
+ const {M,P}=setup(),d=fixture(M),s=d.sows.find(s=>s.id==='47');s.parityCards.current.parity=6;s.parityCards.current.card.parity=6;
+ const rawLogs=JSON.stringify(d.logs),candidate=P.splitParity(d,'47');a.equal(candidate.from,6);a.equal(candidate.to,6);
+ P.repairSplitParity(d,'47',JSON.stringify(P.pages(d,'47')));M.validate(d);a.deepEqual(Array.from(P.historyRows(d,'47'),p=>p.parity),[5,6]);a.equal(P.pages(d,'47')[0].card.birthCount,6);a.equal(JSON.stringify(d.logs),rawLogs);a.equal(s.parityCards.repairs[0].before.history.length,2);
+});
