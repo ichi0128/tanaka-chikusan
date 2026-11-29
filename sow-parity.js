@@ -148,13 +148,40 @@ function beforeRecord(data,id,log){
   if(log.type==='種付け'){const key=matingReturnKey(data,id,log.date);if(key){log.remating=true;log.reheatConfirmationKey=key;return;}}
   if(log.type==='種付け'&&!log.remating&&current.card.birthDateActual&&current.card.weanDateActual)start(data,id);
   else if(log.type==='分娩'&&current.source==='元カード'){
+    // A pending baseline backed by the preceding completed parity is already
+    // this pregnancy. Materialize it in place rather than archiving a phantom row.
+    if(!current.card.birthDateActual&&current.parity>0&&pages(data,id).some(p=>p.parity===current.parity-1&&p.card.birthDateActual)){
+      const store=ensure(data,id);store.current.source='出産履歴';return;
+    }
     start(data,id);
     const next=data.sows.find(s=>s.id===id).parityCards.current,card=next.card;
-    // An undelivered baseline card already names the upcoming parity.
-    if(!current.card.birthDateActual&&current.parity>0&&pages(data,id).some(p=>p.parity===current.parity-1&&p.card.birthDateActual)){next.parity=current.parity;card.parity=current.parity;}
     for(const k of ['boar','mating','reheat','due','swimgen','csf','reheatCount'])card[k]=clone(current.card[k]??'');
     if(current.card.plannedWeanDays!==undefined)card.plannedWeanDays=current.card.plannedWeanDays;
   }
+}
+// Detect only the legacy pending-baseline split; never merge two actual births.
+function splitParity(data,id){
+  const store=data.sows.find(s=>s.id===id)?.parityCards;if(!store)return null;
+  const all=pages(data,id),current=all[0],pending=all[1];
+  if(!current||current.awaitingMating||current.key!==store.current.key||!pending||pending.key!=='baseline'||pending.source!=='元カード'||pending.card.birthDateActual||pending.card.weanDateActual||pending.completedAt||pending.completionLogKey)return null;
+  if(!['新しい産次','出産履歴'].includes(current.source)||!current.card.birthDateActual||number(pending.parity)===null||pending.parity<1||current.parity!==pending.parity+1)return null;
+  if(!all.slice(2).some(p=>p.parity===pending.parity-1&&p.card.birthDateActual)||all.slice(2).some(p=>p.parity===pending.parity))return null;
+  try{
+    const anchor=current.card.matingDateOverride||current.card.birthDateActual,mating=M.matingDate(current.card.mating,anchor);
+    if(mating!==M.matingDate(pending.card.mating,anchor)||mating>current.card.birthDateActual)return null;
+    if(!current.card.due||!pending.card.due||M.matingDate(current.card.due,anchor)!==M.matingDate(pending.card.due,anchor))return null;
+  }catch{return null;}
+  return {currentKey:current.key,pendingKey:pending.key,from:current.parity,to:pending.parity,mating:current.card.mating,birthDate:current.card.birthDateActual,birthCount:current.card.birthCount};
+}
+function repairSplitParity(data,id,expected){
+  if(JSON.stringify(pages(data,id))!==expected)throw Error('カードが更新されました。開き直してください。');
+  const repair=splitParity(data,id);if(!repair)throw Error('安全に整理できる重複産次がありません。履歴を確認してください。');
+  const store=data.sows.find(s=>s.id===id).parityCards,before=clone({history:store.history,current:store.current}),current=pages(data,id)[0],savedAt=new Date().toISOString();
+  // Keep the complete original pages and keys for audit/JSON backup, while the
+  // active history contains one row for this real pregnancy and birth.
+  store.repairs=[...(store.repairs||[]),{kind:'pending-baseline-split',savedAt,...clone(repair),before,pages:clone(pages(data,id))}];
+  store.history=store.history.filter(p=>p.key!==repair.pendingKey);
+  store.current={...clone(current),parity:repair.to,card:{...clone(current.card),parity:repair.to},capturedKeys:events(data,id).map(l=>l.key),updatedAt:savedAt};
 }
 function edit(data,id,key,card,expected,matingEdited=false){
   const list=pages(data,id),old=list.find(p=>p.key===key);if(!old||JSON.stringify(old)!==expected)throw Error('カードが更新されました。開き直してください。');
@@ -235,5 +262,5 @@ M.validate=function(data){validate(data);for(const s of data.sows){if(!s.parityC
 const migrate=M.migrate,commit=M.commit;
 M.migrate=function(raw){const data=migrate(raw);M.validate(data);return data;};
 M.commit=function(data,fn){const next=commit(data,fn);M.validate(next);return next;};
-root.TanakaSowParity={matingInput,addBoar,afterMatingEdit,performance,cardPerformance,pages,start,edit,beforeRecord,historyRows,editHistory,matingReturnKey,setWeanDays};
+root.TanakaSowParity={splitParity,repairSplitParity,matingInput,addBoar,afterMatingEdit,performance,cardPerformance,pages,start,edit,beforeRecord,historyRows,editHistory,matingReturnKey,setWeanDays};
 })(typeof globalThis!=='undefined'?globalThis:this);

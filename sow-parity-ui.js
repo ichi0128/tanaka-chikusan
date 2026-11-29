@@ -24,6 +24,7 @@ document.addEventListener('click',e=>{
   try{
     if(b.dataset.action==='parity-page'){sowParitySelection.set(id,b.dataset.key);render();}
     if(b.dataset.action==='parity-edit')editParityCard(id,b.dataset.key);
+    if(b.dataset.action==='parity-repair-split'){repairSowSplitParity(id);return;}
     if(b.dataset.action==='parity-start'){
       const pages=TanakaSowParity.pages(db,id),expected=JSON.stringify(pages);
       form('新しい産次を開始',`<p>現在のカードを過去カードとして残し、次の産次を開始します。</p><p class="muted">新しい種付け日・予定日を登録できます。前回の出産数・離乳頭数・離乳日は次の分娩まで表示します。過去の記録は削除しません。</p>`,'次の産次を開始する',()=>{save(d=>TanakaSowParity.start(d,id,expected));sowParitySelection.delete(id);render();});
@@ -34,10 +35,20 @@ document.addEventListener('click',e=>{
 const SOW_HISTORY_COLUMNS=[['parity','産','産次'],['mating','種付','種付日'],['due','予定','分娩予定日'],['birthDateActual','分娩','実分娩日'],['birthCount','出','出産頭数'],['weanDateActual','離乳','離乳日'],['weanCount','離','離乳頭数']];
 function sowHistoryDate(value){const text=String(value??''),match=/^(?:\d{4}[-/])?(\d{1,2})[-/](\d{1,2})$/.exec(text);return match?Number(match[1])+'/'+Number(match[2]):text||'—';}
 function sowHistoryLabel(p){return p.parity===0?'初':p.parity??'—';}
+function sowParityRepairHistory(id){
+  const repairs=db.sows.find(s=>s.id===id)?.parityCards?.repairs||[];
+  if(!repairs.length)return '';
+  return `<details class="card"><summary>産次整理前の記録（${repairs.length}件）</summary>${repairs.map(r=>`<p>${esc(r.savedAt)} · ${esc(r.from)}産 → ${esc(r.to)}産</p>${(r.pages||[]).filter(p=>[r.currentKey,r.pendingKey].includes(p.key)).map(p=>`<p>${esc(p.parity)}産：種付け ${esc(sowHistoryDate(p.card.mating))} ／ 分娩 ${esc(sowHistoryDate(p.card.birthDateActual))} ／ 出産 ${esc(p.card.birthCount??'—')}頭</p>`).join('')}`).join('')}</details>`;
+}
 function sowHistoryTable(s){
-  const rows=TanakaSowParity.historyRows(db,s.id);
+  const rows=TanakaSowParity.historyRows(db,s.id),split=TanakaSowParity.splitParity(db,s.id);
   const cell=(p,name,label)=>`<button type="button" data-action="parity-history-cell" data-id="${esc(s.id)}" data-key="${esc(p.key)}" data-field="${name}" aria-label="${esc(sowIdentityLabel(s.id))}・${esc(sowHistoryLabel(p))}産・${label}を編集" title="${esc((name==='parity'?p.parity:p.card[name])??'未入力')}">${esc(name==='parity'?sowHistoryLabel(p):name.endsWith('Count')?(p.card[name]??'—'):sowHistoryDate(p.card[name]))}${name==='parity'&&p.card.notebookSource?.needsReview?'<small class="sow-history-review">要確認</small>':''}</button>`;
-  return `<h2>母豚 ${esc(sowIdentityLabel(s.id))} · 分娩履歴</h2><p class="muted sow-history-hint">各セルをタップして、その項目を修正できます。</p><table class="sow-history-table"><colgroup><col class="history-parity"><col><col><col><col class="history-heads"><col><col class="history-heads"></colgroup><thead><tr>${SOW_HISTORY_COLUMNS.map(([,short,label])=>`<th scope="col" title="${label}">${short}</th>`).join('')}</tr></thead><tbody>${rows.map(p=>`<tr data-parity-row="${esc(p.key)}">${SOW_HISTORY_COLUMNS.map(([name,,label])=>name==='parity'?`<th scope="row">${cell(p,name,label)}</th>`:`<td>${cell(p,name,label)}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="muted sow-history-hint">出＝出産頭数、離＝離乳頭数。実績未記録は —。表の修正は各豚舎の現在頭数を変更しません。</p><details class="card"><summary>授乳日数・里子・備考などの詳細</summary>${rows.map(p=>`<button type="button" class="btn secondary" data-action="parity-history-details" data-id="${esc(s.id)}" data-key="${esc(p.key)}">${esc(sowHistoryLabel(p))}産の詳細</button>`).join('')}</details>${s.active&&!s.numberPending&&!TanakaSowParity.pages(db,s.id)[0]?.awaitingMating?`<button type="button" class="btn secondary" data-action="parity-start" data-id="${esc(s.id)}">新しい産次を開始</button>`:''}`;
+  return `<h2>母豚 ${esc(sowIdentityLabel(s.id))} · 分娩履歴</h2><p class="muted sow-history-hint">各セルをタップして、その項目を修正できます。</p>${split?`<div class="card"><p>同じ種付けの分娩前カードと分娩実績が別の産次に分かれています。</p><button type="button" class="btn secondary" data-action="parity-repair-split" data-id="${esc(s.id)}">${split.to}産目の重複を整理</button></div>`:''}<table class="sow-history-table"><colgroup><col class="history-parity"><col><col><col><col class="history-heads"><col><col class="history-heads"></colgroup><thead><tr>${SOW_HISTORY_COLUMNS.map(([,short,label])=>`<th scope="col" title="${label}">${short}</th>`).join('')}</tr></thead><tbody>${rows.map(p=>`<tr data-parity-row="${esc(p.key)}">${SOW_HISTORY_COLUMNS.map(([name,,label])=>name==='parity'?`<th scope="row">${cell(p,name,label)}</th>`:`<td>${cell(p,name,label)}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="muted sow-history-hint">出＝出産頭数、離＝離乳頭数。実績未記録は —。表の修正は各豚舎の現在頭数を変更しません。</p><details class="card"><summary>授乳日数・里子・備考などの詳細</summary>${rows.map(p=>`<button type="button" class="btn secondary" data-action="parity-history-details" data-id="${esc(s.id)}" data-key="${esc(p.key)}">${esc(sowHistoryLabel(p))}産の詳細</button>`).join('')}</details>${sowParityRepairHistory(s.id)}${s.active&&!s.numberPending&&!TanakaSowParity.pages(db,s.id)[0]?.awaitingMating?`<button type="button" class="btn secondary" data-action="parity-start" data-id="${esc(s.id)}">新しい産次を開始</button>`:''}`;
+}
+function repairSowSplitParity(id){
+  const split=TanakaSowParity.splitParity(db,id);if(!split)throw Error('整理対象のカードがありません。開き直してください。');
+  const expected=JSON.stringify(TanakaSowParity.pages(db,id));
+  form('母豚 '+sowIdentityLabel(id)+' · 産次の重複を整理',`<p>種付け ${esc(sowHistoryDate(split.mating))}、分娩 ${esc(sowHistoryDate(split.birthDate))}、出産数 ${split.birthCount??'未入力'}頭</p><p><strong>${split.from}産目 → ${split.to}産目</strong></p><p>分娩前の${split.to}産目と、この分娩実績を同じ産次としてまとめます。元の2枚は整理前の記録として保存します。</p><p class="muted">過去の実分娩・出産数・離乳実績、現在の豚舎の頭数は変更しません。</p>`,'この内容で整理する',()=>{save(d=>TanakaSowParity.repairSplitParity(d,id,expected));sowParitySelection.delete(id);render();});
 }
 function editSowHistoryCell(id,key,name){
   const column=SOW_HISTORY_COLUMNS.find(c=>c[0]===name),p=TanakaSowParity.pages(db,id).find(p=>p.key===key);if(!p||!column)return;
