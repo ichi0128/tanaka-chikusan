@@ -846,6 +846,8 @@ test('waiting-room birth fixes its mother and destination and records total/aliv
  run(`save(d=>{const l=TanakaWeaning.createLog(d,{id:'98',roomKey:'r1',date:today(),count:10});TanakaSowParity.beforeRecord(d,'98',l);d.logs.push(l);});`);
  assert.equal(run("TanakaSowParity.pages(db,'98').find(p=>p.card.birthDateActual===today()).card.birthCount"),14);
  assert.equal(run("TanakaSowParity.pages(db,'98').find(p=>p.card.birthDateActual===today()).card.weanCount"),10);
+ assert.equal(run("sowParityText('98')"),'5産目');
+ assert.match(run('feedBoxCard(state.rooms[0])'),/class="feed-parity">4産目</);
  const copy=JSON.parse(b.storage.getItem('tanaka-db'));b.context.copy=copy;assert.equal(run('JSON.stringify(M.migrate(copy))===JSON.stringify(db)'),true);assert.equal(run('JSON.stringify(new TanakaCloud.CloudStore({model:M}).validate(copy))===JSON.stringify(db)'),true);
 });
 test('birth counts reject missing, fractional, negative and greater-than-total alive counts; zero survivors remain valid',()=>{

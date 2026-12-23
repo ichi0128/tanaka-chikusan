@@ -1,6 +1,6 @@
 'use strict';
 // App release version; independent of the saved-data schema version.
-const APP_VERSION='1.25.0';
+const APP_VERSION='1.25.1';
 const M=TanakaModel,KEY='tanaka-db',app=document.getElementById('app'),dlg=document.getElementById('dialog'),modal=document.getElementById('modal');
 let db,state,page='home',selected='',fatal='',toastTimer;
 // Simulation data lives only in this page's memory. Never serialize this session.
@@ -467,7 +467,12 @@ function sortedFarrowRooms(rooms){
 
 function monthDayText(raw){const m=/^(?:\d{4}-)?(\d{1,2})[-/](\d{1,2})$/.exec(raw||'');return m?Number(m[1])+'月'+Number(m[2])+'日':raw;}
 
-function sowParityText(id){const parity=TanakaSowParity.pages(db,id)[0]?.parity;return parity===null||parity===undefined||parity===''||!Number.isInteger(Number(parity))||Number(parity)<0?'未入力':Number(parity)+'産目';}
+function sowParityText(id,room=null,birth=''){
+  const pages=TanakaSowParity.pages(db,id);
+  const birthPage=birth&&pages.find(p=>!p.awaitingMating&&p.card.birthDateActual===birth);
+  const parity=(birthPage||(room?.state==='piglets'?null:pages[0]))?.parity;
+  return parity===null||parity===undefined||parity===''||!Number.isInteger(Number(parity))||Number(parity)<0?'未入力':Number(parity)+'産目';
+}
 
 function pigletAgeText(birthDate,day=today()){const birth=Date.parse(birthDate+'T00:00:00Z'),now=Date.parse(day+'T00:00:00Z');if(!Number.isFinite(birth)||!Number.isFinite(now))return '日令不明';const days=Math.round((now-birth)/86400000);return days<0?'出産日を確認':days+'日令';}
 let ageDisplayDay=today();setInterval(()=>{const day=today();if(day!==ageDisplayDay){ageDisplayDay=day;if(!fatal&&!dlg.open)render();}},60000);
@@ -487,7 +492,7 @@ function roomBirthCount(room){
 function feedBoxCard(r){
   if(r.state==='empty')return '<div class="feed-box feed-empty"><span>空き</span></div>';
   const waiting=r.state==='waiting',birth=roomBirthDate(r),date=waiting?dueMonthDay(r.sowId):birth?monthDayText(birth):'未入力',birthCount=roomBirthCount(r);
-  return simulationGroupBadge('rooms',r.key)+`<div class="feed-box"><div class="feed-number">${r.mixed?'混成':sowButton(r.sowId)}</div><div class="feed-parity">${r.mixed?'':esc(sowParityText(r.sowId))}</div><div class="feed-date"><small>${waiting?'予定日':r.mixed?'一番若い子の出産日':'出産日'}</small><span class="feed-due-value"><strong>${esc(date)}</strong>${waiting?farrowingOverdueBadge(r):''}</span></div><div class="feed-age">${waiting?'':birth?esc(pigletAgeText(birth)):'日令未入力'}</div><div class="feed-count">${waiting?'':`<small>総数－生存数</small><strong>${birthCount===null?'―':esc(birthCount)}－${r.count===null?'―':esc(r.count)}</strong>`}</div></div>`;
+  return simulationGroupBadge('rooms',r.key)+`<div class="feed-box"><div class="feed-number">${r.mixed?'混成':sowButton(r.sowId)}</div><div class="feed-parity">${r.mixed?'':esc(sowParityText(r.sowId,r,birth))}</div><div class="feed-date"><small>${waiting?'予定日':r.mixed?'一番若い子の出産日':'出産日'}</small><span class="feed-due-value"><strong>${esc(date)}</strong>${waiting?farrowingOverdueBadge(r):''}</span></div><div class="feed-age">${waiting?'':birth?esc(pigletAgeText(birth)):'日令未入力'}</div><div class="feed-count">${waiting?'':`<small>総数－生存数</small><strong>${birthCount===null?'―':esc(birthCount)}－${r.count===null?'―':esc(r.count)}</strong>`}</div></div>`;
 }
 
 
