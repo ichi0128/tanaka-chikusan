@@ -829,7 +829,8 @@ test('notebook printing keeps room mapping, shorter dates, section order and rea
  const plan=vm.runInContext('inventoryPrintPlan(notebookReport)',b.context);
  const order=['stock-block','monthly-block','weekly-block','remarks-block'].map(c=>plan.indexOf('class="'+c+'"'));
  assert.ok(order.every((n,i)=>n>=0&&(!i||n>order[i-1])));
- for(const label of ['当月実数','当月計画','前年実績','今年計画','今年実績'])assert.ok(plan.includes(label));
+ const yearLabel=vm.runInContext("notebookReport.month.endsWith('-12')?notebookReport.monthly[0].month.slice(0,4)+'年<br>':'今年'",b.context);
+ for(const label of ['当月実数','当月計画','前年実績',yearLabel+'計画',yearLabel+'実績'])assert.ok(plan.includes(label));
  assert.equal(b.storage.getItem('tanaka-db'),before);
 });
 
@@ -1012,4 +1013,44 @@ test('inventory yard section shows breeding counts even without meat input frame
  run(`save(d=>{TanakaCulling.mark(d,{id:'21',candidate:true,date:today()});TanakaCulling.mark(d,{id:'106',candidate:true,date:today()});});var yardReport=I.create(db,state,today().slice(0,7),today(),roomBirthDate),yardReportBefore=JSON.stringify(yardReport),yardSummaryBefore=I.yardBreedingSummary(yardReport);`);
  const html=run('inventoryYardGroup([],yardReport)');assert.match(html,/種豚<\/span><strong>2頭/);assert.match(html,/育成母豚<\/span><strong>0頭/);assert.match(html,/廃豚予定<\/span><strong>1頭/);assert.ok(html.indexOf('data-inventory-yard-breeding')<html.indexOf('肉豚などの個体入力'));assert.match(html,/個体入力の小計 0頭/);
  assert.match(run('inventoryPrintCount(yardReport)'),/種豚 2頭 ／ 母豚 \d+頭 ／ 育成母豚 0頭 ／ 廃豚予定 1頭/);assert.equal(run('JSON.stringify(yardReport)===yardReportBefore'),true);
+});
+
+test('December inventory rolls the monthly plan into January and retains legacy actuals',()=>{
+ const b=boot(),run=code=>vm.runInContext(code,b.context);
+ run(`
+   const november=I.create(db,state,'2026-11','2026-11-27',roomBirthDate);
+   november.monthly[10].actual=27;
+   I.saveReport(db,november,'null');
+   const december=I.create(db,state,'2026-12','2026-12-27',roomBirthDate);
+ `);
+ assert.equal(run('december.monthly[0].month'),'2027-01');
+ assert.equal(run('december.previousYearActual[10]'),27);
+ run(`
+   december.monthly=I.clone(november.monthly);
+   december.monthly[0].actual=0;
+   december.monthly[11].actual=32;
+   december.weekly[0]=5;
+   I.saveReport(db,december,'null');
+   inventoryMonth='2026-12';
+   const working=inventoryContext().report;
+ `);
+ assert.equal(run('working.previousYearActual[0]'),0);
+ assert.equal(run('working.previousYearActual[1]'),null);
+ assert.equal(run('working.previousYearActual[11]'),32);
+ assert.equal(run('working.weekly[0]'),5);
+ assert.ok(run('working.monthly.every(row=>row.actual===null&&row.planned===20)'));
+ for(const fn of ['inventoryPlan','inventoryPrintPlan']){
+   const page=run(fn+'(working)');
+   assert.match(page,/2027年 月別出荷計画/);
+   assert.match(page,/2027年1月 週別出荷計画/);
+ }
+ run(`
+   working.monthly[0].planned=25;
+   I.saveReport(db,working,inventoryContext().expected);
+   I.validate(db);
+   const january=I.create(db,state,'2027-01','2027-01-27',roomBirthDate);
+ `);
+ assert.equal(run("db.inventoryMonths['2026-12'].revisions[0].report.monthly[11].actual"),32);
+ assert.equal(run('january.monthly[0].planned'),25);
+ assert.equal(run('january.previousYearActual[11]'),32);
 });

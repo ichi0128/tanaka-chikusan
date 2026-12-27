@@ -106,11 +106,23 @@ function currentStock(report){return {...Object.fromEntries(STOCK.map(k=>[k,0]))
 // Actual inventory never includes the planning-only 110kg destination.
 function actualStock(report){return {...Object.fromEntries(STOCK.map(k=>[k,0])),...aggregate(report.rows).totals};}
 function plannedStock(report){return report.plannedStock?clone(report.plannedStock):currentStock(report);}
+function planYear(month){
+  const year=month.slice(0,4);
+  return month.endsWith('-12')?String(Number(year)+1):year;
+}
+function monthlyPlan(month,previous){
+  const year=planYear(month);
+  return Array.from({length:12},(_,i)=>{
+    const key=year+'-'+String(i+1).padStart(2,'0');
+    const old=previous?.monthly.find(row=>row.month===key);
+    return old?clone(old):{month:key,planned:key>month?20:null,actual:null};
+  });
+}
 function yearActual(data,year){
   const reports=Object.values(data.inventoryMonths||{}).sort((a,b)=>b.month.localeCompare(a.month));
-  const same=reports.find(r=>r.month.startsWith(year+'-')&&Array.isArray(r.previousYearActual));
+  const same=reports.find(r=>r.monthly[0].month.startsWith(year+'-')&&Array.isArray(r.previousYearActual));
   if(same)return clone(same.previousYearActual);
-  const prior=String(Number(year)-1),records=reports.filter(r=>r.month.startsWith(prior+'-'));
+  const prior=String(Number(year)-1),records=reports.filter(r=>r.monthly[0].month.startsWith(prior+'-'));
   return Array.from({length:12},(_,i)=>{
     const key=prior+'-'+String(i+1).padStart(2,'0');
     for(const r of records){const x=r.monthly.find(x=>x.month===key);if(x?.actual!==null&&x?.actual!==undefined)return x.actual;}
@@ -145,7 +157,13 @@ function preparePlan(report,data){
     if(!Array.isArray(report.stockPlanEdited))report.stockPlanEdited=STOCK.slice();
     syncPlan(report);
   }
-  if(!report.previousYearActual)report.previousYearActual=yearActual(data,report.month.slice(0,4));
+  const year=planYear(report.month);
+  // Older December snapshots contain the closing year. Convert only the working copy.
+  if(!report.monthly[0].month.startsWith(year+'-')){
+    report.previousYearActual=report.monthly.map(row=>row.actual);
+    report.monthly=monthlyPlan(report.month);
+  }
+  if(!report.previousYearActual)report.previousYearActual=yearActual(data,year);
   return report;
 }
 function syncPlan(report){
@@ -159,11 +177,11 @@ function syncPlan(report){
 function weeklyTotal(report){return report.weekly.reduce((sum,n)=>sum+(n??0),0);}
 function create(data,state,month,date,roomBirthDate){
   if(!validMonth(month))fail('対象月を選んでください。');
-  const prev=data.inventoryMonths?.[previousMonth(month)],year=month.slice(0,4);
+  const prev=data.inventoryMonths?.[previousMonth(month)],year=planYear(month);
   const report={month,date,status:'draft',boarSnapshot:boarSnapshot(data),sowSnapshot:sowSnapshot(data,state),rows:snapshot(data,state,date,roomBirthDate),shipping110:0,stock10:0,
     previousStock:prev?plannedStock(prev):Object.fromEntries(STOCK.map(k=>[k,null])),
     carriedFrom:prev?prev.month:'',previousConfirmed:prev?.status==='confirmed',
-    monthly:Array.from({length:12},(_,i)=>{const key=year+'-'+String(i+1).padStart(2,'0'),old=prev?.monthly.find(x=>x.month===key);return old?clone(old):{month:key,planned:key>month?20:null,actual:null};}),
+    monthly:monthlyPlan(month,prev),
     previousYearActual:yearActual(data,year),stockPlanEdited:[],
     weekly:[null,null,null,null,null],remarks:'',revisions:[]};
   resetPlan(report);return report;
@@ -172,7 +190,9 @@ function validateReport(r,month,history=false){
   if(!r||r.month!==month||!validMonth(month)||!validDate(r.date)||!['draft','confirmed'].includes(r.status)||!Array.isArray(r.rows)||r.rows.length>200)fail('頭数調べの月次記録を確認してください。');
   if(!Array.isArray(r.monthly)||r.monthly.length!==12||!Array.isArray(r.weekly)||r.weekly.length!==5||typeof r.remarks!=='string'||!r.previousStock)fail('出荷計画の形式を確認してください。');
   if(!count(r.shipping110,false)||!count(r.stock10,false)||STOCK.some(k=>!count(r.previousStock[k])))fail('棚卸の頭数を確認してください。');
-  if(r.monthly.some((x,i)=>x.month!==month.slice(0,4)+'-'+String(i+1).padStart(2,'0')||!count(x.planned)||!count(x.actual))||r.weekly.some(x=>!count(x)))fail('出荷計画は0以上の整数で入力してください。');
+  const year=r.monthly[0].month.slice(0,4);
+  if(year!==planYear(month)&&year!==month.slice(0,4))fail('出荷計画の年を確認してください。');
+  if(r.monthly.some((x,i)=>x.month!==year+'-'+String(i+1).padStart(2,'0')||!count(x.planned)||!count(x.actual))||r.weekly.some(x=>!count(x)))fail('出荷計画は0以上の整数で入力してください。');
   if(r.plannedStock!==undefined&&(!r.plannedStock||STOCK.some(k=>!count(r.plannedStock[k]))))fail('当月計画の頭数を確認してください。');
   if(r.stockPlanEdited!==undefined&&(!Array.isArray(r.stockPlanEdited)||r.stockPlanEdited.some(k=>!STOCK.includes(k))))fail('棚卸計画の形式を確認してください。');
   if(r.previousYearActual!==undefined&&(!Array.isArray(r.previousYearActual)||r.previousYearActual.length!==12||r.previousYearActual.some(x=>!count(x))))fail('前年実績を確認してください。');
