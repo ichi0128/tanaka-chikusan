@@ -1,6 +1,6 @@
 'use strict';
 // App release version; independent of the saved-data schema version.
-const APP_VERSION='1.26.0';
+const APP_VERSION='1.26.1';
 const M=TanakaModel,KEY='tanaka-db',app=document.getElementById('app'),dlg=document.getElementById('dialog'),modal=document.getElementById('modal');
 let db,state,page='home',selected='',fatal='',toastTimer;
 // Simulation data lives only in this page's memory. Never serialize this session.
@@ -153,7 +153,15 @@ function installGlobalHomeButton(){
   dlg.addEventListener('close',syncGlobalHomeButtonLayer);syncGlobalHomeButtonLayer();
 }
 
-function form(title,content,submit,action){const session=dataSession;modal.innerHTML=`<h2>${esc(title)}</h2><form id="form">${content}<p class="error" id="form-error" role="alert"></p><button class="btn" type="submit">${esc(submit)}</button><button class="btn secondary" type="button" data-action="close">閉じる</button></form>`;document.getElementById('form').onsubmit=e=>{e.preventDefault();try{if(session!==dataSession)throw Error('モードが切り替わりました。画面を開き直してください。');action(new FormData(e.target));dlg.close();if(submit!=='次へ')toast(simulation?'仮データを変更しました（本番保存なし）':'保存しました');}catch(err){document.getElementById('form-error').textContent=err.message;}};syncHeadcountControls();if(!dlg.open)dlg.showModal();}
+function form(title,content,submit,action){const session=dataSession;modal.innerHTML=`<h2>${esc(title)}</h2><form id="form">${content}<p class="error" id="form-error" role="alert"></p><button class="btn" type="submit">${esc(submit)}</button><button class="btn secondary" type="button" data-action="close">閉じる</button></form>`;document.getElementById('form').onsubmit=async e=>{e.preventDefault();try{if(session!==dataSession)throw Error('モードが切り替わりました。画面を開き直してください。');const result=action(new FormData(e.target));
+    if(result instanceof Promise){
+      const controls=Array.from(e.target.elements);
+      controls.forEach(control=>control.disabled=true);
+      try{await result;}
+      finally{controls.forEach(control=>control.disabled=false);}
+      if(document.getElementById('form')!==e.target)return;
+    }
+    dlg.close();if(submit!=='次へ')toast(simulation?'仮データを変更しました（本番保存なし）':'保存しました');}catch(err){if(document.getElementById('form')===e.target)document.getElementById('form-error').textContent=err.message;}};syncHeadcountControls();if(!dlg.open)dlg.showModal();}
 function field(name,label,value='',type='text',required=false){
   const count=type==='number'&&/頭数|子豚数|出産総数/.test(label);
   const input=`<input id="${name}" name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${count?'min="0" step="1" inputmode="numeric" placeholder="未入力"':''}>`;
@@ -334,7 +342,87 @@ function deleteLog(key){
   }catch(e){document.getElementById('form-error').textContent='削除できません：'+e.message+' 関連する後の記録を先に修正または削除してください。';}
 }
 function download(text,name){if(simulation){toast('シミュレーション中はJSONを出力しません');return;}const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function importData(){if(simulation){toast('シミュレーション中はJSONの保存・読込を停止しています');return;}form('保存データを読み込む',`<div class="notice">選んだデータに置き換えます。現在のデータは読み込み前の控えとして保存します。</div><label for="file">保存したJSONファイル</label><input id="file" type="file" accept=".json,application/json" required><div id="import-summary" class="muted"></div>`,'このデータに置き換える',()=>{if(simulation)throw Error('シミュレーションを終了してから読み込んでください。');if(!pending)throw Error('有効なファイルを選んでください。');localStorage.setItem('tanaka-db-before-import',JSON.stringify(db));localStorage.setItem(KEY,JSON.stringify(pending));db=pending;state=M.replay(db);render();if(typeof cloudStore!=='undefined')cloudStore.localChanged();});let pending=null;document.getElementById('file').onchange=async e=>{pending=null;try{const file=e.target.files[0];if(!file)return;const next=M.migrate(JSON.parse(await file.text()));document.getElementById('import-summary').textContent=`母豚 ${next.sows.length}頭・記録 ${next.logs.length}件。内容を確認してから保存してください。`;pending=next;document.getElementById('form-error').textContent='';}catch(e){document.getElementById('form-error').textContent=e.message;}};}
+function importBackupStore(mode,operation){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open('tanaka-import-backups',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('copies');
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const connection=request.result;
+      try{
+        const tx=connection.transaction('copies',mode);
+        const result=operation(tx.objectStore('copies'));
+        tx.oncomplete=()=>resolve(result.result);
+        tx.onabort=()=>reject(tx.error);
+      }catch(error){reject(error);}
+      finally{connection.close();}
+    };
+  });
+}
+async function downloadImportBackup(){
+  try{
+    const previous=await importBackupStore('readonly',store=>store.get('previous'));
+    if(!previous){toast('別保存した控えはありません');return;}
+    download(previous,'tanaka-before-import-'+today()+'.json');
+  }catch{toast('控えを開けませんでした');}
+}
+function importData(){
+  if(simulation){toast('シミュレーション中はJSONの保存・読込を停止しています');return;}
+  const session=dataSession;
+  let pending=null,selection=0;
+  const content=`<div class="notice">現在のデータの控えを保存してから、選んだデータに置き換えます。</div>
+    <label for="file">保存したJSONファイル</label><input id="file" type="file" accept=".json,application/json" required>
+    <div id="import-summary" class="muted"></div>
+    <button type="button" class="btn secondary" data-action="import-backup" id="import-backup" hidden>別保存した読み込み前の控えをダウンロード</button>`;
+  form('保存データを読み込む',content,'このデータに置き換える',()=>{
+    if(!pending)throw Error('ファイルを選び、内容が表示されるまでお待ちください。');
+    const {next,original,stored}=pending;
+    const serialized=JSON.stringify(next),nextState=M.replay(next);
+    function check(){
+      if(simulation||session!==dataSession||stored!==original||JSON.stringify(db)!==original||localStorage.getItem(KEY)!==stored)
+        throw Error('データが更新されました。画面を開き直してください。');
+    }
+    function replace(){
+      check();
+      try{localStorage.setItem(KEY,serialized);}
+      catch{throw Error('保存容量が足りないため、元のデータを維持しました。');}
+      db=next;state=nextState;render();
+      if(typeof cloudStore!=='undefined')cloudStore.localChanged();
+    }
+    check();
+    if(typeof indexedDB==='undefined'){
+      localStorage.setItem('tanaka-db-before-import',original);
+      replace();
+      return;
+    }
+    return importBackupStore('readwrite',store=>store.put(original,'previous'))
+      .catch(()=>{throw Error('控えを保存できなかったため、読み込みを中止しました。');})
+      .then(()=>{
+        if(!dlg.open||document.getElementById('file')!==input)throw Error('読み込みを中止しました。');
+        replace();
+      });
+  });
+  const input=document.getElementById('file'),summary=document.getElementById('import-summary');
+  const backup=document.getElementById('import-backup');
+  if(typeof indexedDB!=='undefined'){
+    importBackupStore('readonly',store=>store.count('previous')).then(n=>{backup.hidden=!n;}).catch(()=>{});
+  }
+  input.onchange=async e=>{
+    const current=++selection,file=e.target.files[0];
+    pending=null;summary.textContent='';
+    const error=document.getElementById('form-error');
+    error.textContent='';
+    if(!file)return;
+    const original=JSON.stringify(db),stored=localStorage.getItem(KEY);
+    try{
+      const next=M.migrate(JSON.parse(await file.text()));
+      if(current!==selection)return;
+      summary.textContent=`母豚 ${next.sows.length}頭・記録 ${next.logs.length}件。内容を確認してから保存してください。`;
+      pending={next,original,stored};
+    }catch(err){if(current===selection)error.textContent=err.message;}
+  };
+}
+
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.page){if(!fatal)go(b.dataset.page);return;}
@@ -347,6 +435,7 @@ document.addEventListener('click',e=>{
   if(a==='piglet-check'){try{save(d=>M.setPigletCheck(d,id,b.dataset.care));}catch(err){toast(err.message);}return;}
   if(a==='theme'&&THEMES[id]){try{if(!simulation)localStorage.setItem('tanaka-theme',id);theme=id;applyTheme();render();}catch(e){toast('色の設定を保存できませんでした');}return;}
   if(a==='close'){dlg.close();return;}
+  if(a==='import-backup'){downloadImportBackup();return;}
   if(a==='recovery-export'){exportRecovery();return;}
   if(a==='raw-export'){download(localStorage.getItem(KEY)||'null','tanaka-original-data.json');return;}
   if(fatal)return;
