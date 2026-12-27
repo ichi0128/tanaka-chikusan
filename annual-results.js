@@ -6,7 +6,7 @@ const metrics=['farrowings','piglets','shipments'];
 const iso=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
 const yearOK=y=>/^\d{4}$/.test(String(y))&&Number(y)>=1000&&Number(y)<=9999;
-function births(data){
+function births(data,{includeParity=false}={}){
  const logs=data.logs||[],actual=logs.filter(l=>!l.legacy&&l.type==='分娩'&&iso(l.date)),deleted=(data.deletedLogs||[]).filter(l=>!l.legacy&&l.type==='分娩');
  const rows=actual.map(l=>({key:l.key,id:l.id,date:l.date,count:count(M.birthTotal(l)),dateAt:l.updatedAt||l.t||'',countAt:l.updatedAt||l.t||''}));
  // Room birth-headcount corrections belong to the preceding actual birth, never to a mixed group.
@@ -23,6 +23,7 @@ function births(data){
    if(log){
     const row=rows.find(r=>r.key===log.key),edited=(p.revisions||[]).map(r=>r.card).filter(Boolean);
     // A snapshot must not undo a later correction to the original event.
+    if(includeParity)row.parity=p.parity;
     if(edited.length){
      if(String(p.updatedAt||'')>row.dateAt&&edited.some(old=>old.birthDateActual!==c.birthDateActual))row.date=iso(c.birthDateActual)?c.birthDateActual:'';
      if(String(p.updatedAt||'')>row.countAt&&edited.some(old=>old.birthCount!==c.birthCount))row.count=count(c.birthCount);
@@ -32,12 +33,12 @@ function births(data){
    if(!iso(c.birthDateActual))continue; // Month/day alone is not evidence of a year.
    if(deleted.some(l=>l.id===s.id&&(p.key==='birth:'+l.key||dates.has(l.date)||(l.revisions||[]).some(r=>dates.has(r.date)))))continue;
    if(rows.some(r=>r.id===s.id&&r.date===c.birthDateActual))continue;
-   rows.push({key:s.id+':'+p.key,id:s.id,date:c.birthDateActual,count:count(P.cardPerformance(c).birthCount)});
+   rows.push({key:s.id+':'+p.key,id:s.id,...(includeParity?{parity:p.parity}:{}),date:c.birthDateActual,count:count(P.cardPerformance(c).birthCount)});
   }
  }
  for(const r of data.archivedFarrowings||[]){
   if(rows.some(b=>b.id===r.id&&b.date===r.date))continue;
-  rows.push({key:'archive:'+r.key,id:r.id,date:r.date,count:count(r.count),archived:true});
+  rows.push({key:'archive:'+r.key,id:r.id,date:r.date,count:count(r.count),...(includeParity?{parity:r.parity}:{}),archived:true});
  }
  return rows.filter(r=>iso(r.date));
 }

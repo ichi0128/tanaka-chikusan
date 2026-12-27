@@ -8,15 +8,38 @@ function queueMaternalInitialization(){
 }
 function maternalStatus(node){return node.sow?(node.sow.numberPending?'育成・番号未設定':node.sow.active?'現役':'廃豚済み'):'過去・未登録';}
 function maternalMarkup(roots,selectedId=''){
-  const branch=n=>`<li>${n.sow?`<button type="button" class="lineage-node ${n.sow.numberPending?'pending':n.sow.active?'active':'retired'} ${n.id===selectedId?'lineage-selected':''}" data-maternal="card" data-id="${esc(n.id)}"><b>${esc(sowIdentityLabel(n.id))}</b><small>${maternalStatus(n)} ›</small></button>`:`<span class="lineage-node ancestor ${n.id===selectedId?'lineage-selected':''}"><b>${esc(sowIdentityLabel(n.id))}</b><small>${maternalStatus(n)}</small></span>`}${n.cycle?'<p class="error">親子関係の循環を確認してください。</p>':''}${n.children.length?`<ul>${n.children.map(branch).join('')}</ul>`:''}</li>`;
+  const branch=n=>{
+    const status=!n.sow?'ancestor':n.sow.numberPending?'pending':n.sow.active?'active':'retired';
+    const selected=n.id===selectedId?'lineage-selected':'';
+    return `<li><button type="button" class="lineage-node ${status} ${selected}" data-maternal="card" data-id="${esc(n.id)}" data-family="${esc(selectedId)}"><b>${esc(sowIdentityLabel(n.id))}</b><small>${maternalStatus(n)} ›</small></button>${n.cycle?'<p class="error">親子関係の循環を確認してください。</p>':''}${n.children.length?`<ul>${n.children.map(branch).join('')}</ul>`:''}</li>`;
+  };
   return `<div class="maternal-tree lineage-scroll"><ul class="lineage-roots">${roots.map(branch).join('')}</ul></div>`;
 }
-function maternalTreeOverview(){return `<details class="card maternal-tree"><summary>母系家系図 <span class="muted">開く ›</span></summary><p class="muted">現役は緑色、廃豚済み・過去の個体も残します。</p>${maternalMarkup(TanakaMaternal.forest(db))}<button type="button" class="btn secondary" data-maternal="settings">系譜を管理</button></details>`;}
+function maternalTreeOverview(){return `<details class="card maternal-tree"><summary>母系家系図 <span class="muted">開く ›</span></summary><p class="muted">母豚番号をタップすると分娩履歴が開きます。</p>${maternalMarkup(TanakaMaternal.forest(db))}<button type="button" class="btn secondary" data-maternal="settings">系譜を管理</button></details>`;}
 function maternalCardButton(id){return `<button type="button" class="btn secondary" data-maternal="open" data-id="${esc(id)}" ${db.maternalLineage===undefined?'disabled':''}>系譜を開く</button>`;}
 function openMaternalFamily(id){
   const roots=TanakaMaternal.forest(db,id),parent=TanakaMaternal.rows(db).find(x=>x.sowId===id)?.motherId||'';
   modal.innerHTML=`<h2>母豚 ${esc(sowIdentityLabel(id))}の母系</h2><p class="muted">系譜上の母：${esc(parent?sowIdentityLabel(parent):'未登録（系譜の起点）')}<br>現役は緑色で表示。対象の母豚は枠を強調しています。</p>${maternalMarkup(roots,id)}<button type="button" class="btn secondary" data-maternal="settings">系譜を管理・修正</button><button type="button" class="btn secondary" data-action="close">閉じる</button>`;
   if(!dlg.open)dlg.showModal();
+}
+function openMaternalHistory(id,family=''){
+  const sow=state.sows[id];
+  const rows=sow?TanakaSowParity.historyRows(db,id).filter(({card})=>
+    card.birthDateActual||Number.isInteger(card.birthCount)||card.weanDateActual&&!card.cycleCompleted&&Number.isInteger(card.weanCount)
+  ):[];
+  const date=value=>esc(value?String(value).replace(/-/g,'/'):'—');
+  const body=rows.map(p=>{
+    const c=p.card;
+    return `<tr><th scope="row" style="padding:10px 0">${esc(sowHistoryLabel(p))}</th><td>${date(c.birthDateActual)}</td><td>${esc(c.birthCount??'—')}</td><td>${date(c.weanDateActual)}</td><td>${esc(c.weanCount??'—')}</td></tr>`;
+  }).join('');
+  const table=`<table class="sow-history-table"><colgroup><col class="history-parity"><col><col class="history-heads"><col><col class="history-heads"></colgroup><thead><tr><th>産次</th><th>分娩日</th><th>産子</th><th>離乳日</th><th>離乳</th></tr></thead><tbody>${body}</tbody></table><p class="muted">産子・離乳は頭数。— は未記録です。</p>`;
+  modal.innerHTML=`<h2>母豚 ${esc(sowIdentityLabel(id))} · 分娩履歴</h2>
+    <p class="muted">${maternalStatus({sow})}</p>
+    ${rows.length?table:'<p>分娩記録はまだありません。</p>'}
+    ${sow?`<button type="button" class="btn secondary" data-maternal="detail" data-id="${esc(id)}">個体の詳細・編集</button>`:''}
+    ${family?`<button type="button" class="btn" data-maternal="open" data-id="${esc(family)}">家系図に戻る</button>`:'<button type="button" class="btn" data-action="close">家系図に戻る</button>'}`;
+  if(!dlg.open)dlg.showModal();
+  dlg.scrollTop=0;
 }
 function maternalSettings(){
   if(!db.maternalLineage)return `<section><h2>母系系譜</h2><p class="muted">${esc(maternalInitializationError||'系譜データを準備しています。')}</p>${maternalInitializationError?'<button type="button" class="btn secondary" data-maternal="retry">系譜データを再読み込み</button>':''}</section>`;
@@ -34,7 +57,8 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-maternal]');if(!b||fatal)return;
   try{
     if(b.dataset.maternal==='open')openMaternalFamily(b.dataset.id);
-    if(b.dataset.maternal==='card'){if(dlg.open)dlg.close();go('detail',b.dataset.id);}
+    if(b.dataset.maternal==='card')openMaternalHistory(b.dataset.id,b.dataset.family);
+    if(b.dataset.maternal==='detail'){if(dlg.open)dlg.close();go('detail',b.dataset.id);}
     if(b.dataset.maternal==='settings'){if(dlg.open)dlg.close();go('edit');const details=document.getElementById('maternal-settings');if(details){details.open=true;details.scrollIntoView({block:'start'});}}
     if(b.dataset.maternal==='add')editMaternalRelationship();
     if(b.dataset.maternal==='edit')editMaternalRelationship(b.dataset.id);

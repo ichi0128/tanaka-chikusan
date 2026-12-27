@@ -478,7 +478,11 @@ test('culling guards stale screens and monthly drafts, preserves atomic state on
  const b=boot();vm.runInContext(`let cullSubmit;form=(title,body,label,submit)=>{cullSubmit=submit;};openCulling('21');cullSubmit();openCulling('21');const cullMarked=JSON.stringify(db);inventoryDrafts.set(today().slice(0,7),{dirty:true});`,b.context);assert.throws(()=>vm.runInContext('cullSubmit()',b.context),/頭数調べ/);assert.equal(vm.runInContext('JSON.stringify(db)===cullMarked',b.context),true);vm.runInContext('inventoryDrafts.clear()',b.context);
  const set=b.storage.setItem;b.storage.setItem=()=>{throw Error('storage full');};assert.throws(()=>vm.runInContext('cullSubmit()',b.context),/storage full/);assert.equal(vm.runInContext('JSON.stringify(db)===cullMarked',b.context),true);b.storage.setItem=set;
  vm.runInContext("cullSubmit();const cullFinal=JSON.stringify(db);deleteLog(db.logs.at(-1).key);",b.context);assert.equal(vm.runInContext('JSON.stringify(db)===cullFinal',b.context),true);assert.throws(()=>vm.runInContext('cullSubmit()',b.context),/更新/);
- vm.runInContext("go('sows');",b.context);assert.match(b.elements.get('app').innerHTML,/廃豚済み（履歴保持）/);
+ vm.runInContext("go('sows');",b.context);assert.doesNotMatch(b.elements.get('app').innerHTML,/廃豚済み（履歴保持）/);
+ assert.match(b.elements.get('app').innerHTML,/data-maternal="card" data-id="21"/);
+ vm.runInContext("openMaternalHistory('21')",b.context);
+ assert.match(b.elements.get('modal').innerHTML,/廃豚済み/);
+ assert.equal(vm.runInContext('JSON.stringify(db)===cullFinal',b.context),true);
 });
 
 test('consignment is two stages: marker keeps stock; final date-only history never raises commercial shipment totals',()=>{
@@ -670,6 +674,16 @@ test('annual UI precedes all records, separates monthly scales, switches years r
  assert.ok(html.indexOf('aria-label="年間実績"')<html.indexOf('死亡記録'));assert.ok(html.indexOf('月別実績')<html.indexOf('記録の編集・過去記録'));assert.match(html,/2026年/);assert.match(html,/年間<br>総産子数/);assert.match(html,/annual-bars/);
  const click=dataset=>{const el={dataset};for(const listener of b.listeners.click)listener({target:{closest:selector=>selector==='[data-annual]'?el:null}});};
  click({annual:'year',delta:'-1'});assert.match(b.elements.get('app').innerHTML,/2025年/);assert.equal(b.storage.getItem('tanaka-db'),JSON.stringify(before));click({annual:'year',delta:'1'});click({annual:'metric',metric:'shipments'});assert.match(b.elements.get('app').innerHTML,/2026年 月別総出荷数/);
+ assert.match(html,/data-annual="edit" data-metric="shipments"/);
+ for(const metric of ['farrowings','piglets']){
+  click({annual:'history',metric});
+  const history=b.elements.get('modal').innerHTML;
+  assert.match(history,/2026年の分娩履歴/);
+  assert.match(history,/1月　1回・9頭/);
+  assert.match(history,/<td>1\/3<\/td>.*<td>2<\/td><td>9<\/td>/);
+  assert.doesNotMatch(history,/12月　1回・8頭/);
+  run('dlg.close()');
+ }
  run(`let annualForm;form=(title,html,submit,action)=>{annualForm={title,html,submit,action};};editAnnual('piglets');`);
  assert.match(run('annualForm.html'),/自動集計/);assert.match(run('annualForm.html'),/value="0"/);assert.doesNotMatch(run('annualForm.html'),/min="0"/);
  run(`annualForm.action({get:()=>'-2'});`);const after=JSON.parse(b.storage.getItem('tanaka-db'));assert.equal(after.annualAdjustments['2026'].piglets,-2);assert.deepEqual(after.logs,before.logs);assert.deepEqual(after.sows,before.sows);assert.deepEqual(after.shipmentHistory,before.shipmentHistory);
@@ -848,6 +862,11 @@ test('waiting-room birth fixes its mother and destination and records total/aliv
  assert.equal(run("TanakaSowParity.pages(db,'98').find(p=>p.card.birthDateActual===today()).card.weanCount"),10);
  assert.equal(run("sowParityText('98')"),'5産目');
  assert.match(run('feedBoxCard(state.rooms[0])'),/class="feed-parity">4産目</);
+ run("openMaternalHistory('98')");
+ const history=b.elements.get('modal').innerHTML;
+ assert.match(history,/3<\/th>.*2025\/06\/05.*4<\/th>.*<td>14<\/td>.*<td>10<\/td>/s);
+ assert.doesNotMatch(history,/>5<\/th>/);
+
  const copy=JSON.parse(b.storage.getItem('tanaka-db'));b.context.copy=copy;assert.equal(run('JSON.stringify(M.migrate(copy))===JSON.stringify(db)'),true);assert.equal(run('JSON.stringify(new TanakaCloud.CloudStore({model:M}).validate(copy))===JSON.stringify(db)'),true);
 });
 test('birth counts reject missing, fractional, negative and greater-than-total alive counts; zero survivors remain valid',()=>{

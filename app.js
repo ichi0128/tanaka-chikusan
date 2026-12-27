@@ -1,6 +1,6 @@
 'use strict';
 // App release version; independent of the saved-data schema version.
-const APP_VERSION='1.25.1';
+const APP_VERSION='1.26.0';
 const M=TanakaModel,KEY='tanaka-db',app=document.getElementById('app'),dlg=document.getElementById('dialog'),modal=document.getElementById('modal');
 let db,state,page='home',selected='',fatal='',toastTimer;
 // Simulation data lives only in this page's memory. Never serialize this session.
@@ -64,7 +64,7 @@ function yardSowList(){
 }
 function sowList(){
   const locationCounts=homeBreedingCounts(),yardSows=yardSowList(),yardGilts=yardGiltList(),card=(s,quick=false)=>quick?`<div class="sow-yard-item" data-sow-id="${esc(s.id)}">${simulationSowBadge(s.id)}${sowCardMarkup(s,null,null,false,true)}<button type="button" class="sow-card-open" data-action="detail" data-id="${esc(s.id)}" aria-label="母豚 ${esc(sowIdentityLabel(s.id))}の詳細"></button></div>`:`<button type="button" class="sow-card-link" data-action="detail" data-id="${esc(s.id)}" aria-label="母豚 ${esc(sowIdentityLabel(s.id))}の詳細">${simulationSowBadge(s.id)}${sowCardMarkup(s)}</button>`;
-  return `<div class="subhead"><h2>現役母豚（運動場）</h2><span class="badge green">母豚 ${locationCounts.yardSows}頭</span></div><p class="muted">育成母豚 ${locationCounts.yardGilts}頭 ／ 廃豚予定 ${locationCounts.yardCulls}頭</p><p class="muted sow-swipe-hint">左から出産予定が近い順 · 育成母豚は右端 · 左右にスワイプして確認</p><div class="sow-yard-swipe" data-yard-session="${dataSession}" role="region" aria-label="運動場の母豚カード・出産予定順" tabindex="0">${[...yardSows,...yardGilts].map(s=>card(s,true)).join('')||'<div class="empty">該当する母豚はいません</div>'}</div><div class="sow-yard-tools"><button class="btn" data-action="add">＋ 新規母豚を追加</button><div class="card"><b>育成母豚 ${TanakaInventory.gilts(state)}頭</b><p class="muted">現役母豚とは別枠・肉豚総数には含めません</p></div>${nurseryYardIndividualCards()}${giltCards()}${maternalTree()}<h2>廃豚済み（履歴保持）</h2><div class="sow-cards">${Object.values(state.sows).filter(s=>!s.active).map(s=>card(s)).join('')||'<div class="empty">該当する母豚はいません</div>'}</div></div>`;
+  return `<div class="subhead"><h2>現役母豚（運動場）</h2><span class="badge green">母豚 ${locationCounts.yardSows}頭</span></div><p class="muted">育成母豚 ${locationCounts.yardGilts}頭 ／ 廃豚予定 ${locationCounts.yardCulls}頭</p><p class="muted sow-swipe-hint">左から出産予定が近い順 · 育成母豚は右端 · 左右にスワイプして確認</p><div class="sow-yard-swipe" data-yard-session="${dataSession}" role="region" aria-label="運動場の母豚カード・出産予定順" tabindex="0">${[...yardSows,...yardGilts].map(s=>card(s,true)).join('')||'<div class="empty">該当する母豚はいません</div>'}</div><div class="sow-yard-tools"><button class="btn" data-action="add">＋ 新規母豚を追加</button><div class="card"><b>育成母豚 ${TanakaInventory.gilts(state)}頭</b><p class="muted">現役母豚とは別枠・肉豚総数には含めません</p></div>${nurseryYardIndividualCards()}${giltCards()}${maternalTree()}</div>`;
 }
 
 function sowCardDate(raw){return String(raw??'').replace(/^\d{4}-(\d{2})-(\d{2})(.*)$/,(_,m,d,suffix)=>Number(m)+'/'+Number(d)+suffix);}
