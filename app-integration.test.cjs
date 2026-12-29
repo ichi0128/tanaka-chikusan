@@ -1054,3 +1054,32 @@ test('December inventory rolls the monthly plan into January and retains legacy 
  assert.equal(run('january.monthly[0].planned'),25);
  assert.equal(run('january.previousYearActual[11]'),32);
 });
+
+test('a linked unfarrowed sow becomes one yard finisher before normal shipment',()=>{
+ const b=boot(),run=code=>vm.runInContext(code,b.context);
+ seedDeaths(b);
+ run(`save(d=>{
+   const y=d.finishingBaseline.find(r=>r.key==='yard');
+   y.individuals.push(F.yardPig({kind:'育成母豚',birthDate:'2025-01-01',sowId:'46',weight:80},'transfer-test'));
+   Object.assign(y,F.yardState(y));
+   const [id]=TanakaGilts.ensureYardCards(d,today(),['transfer-test']);
+   TanakaGilts.assign(d,id,'09990',today());
+   d.logs.push({...makeLog('種付け','09990'),boar:'B1',date:today()});
+ });
+ const liveStock=()=>I.farmSummary(I.create(db,state,today().slice(0,7),today(),r=>M.roomBirthDate(db,r)));
+ const previous=liveStock(),meatBefore=F.meatTotal(state),savedMonths=JSON.stringify(db.inventoryMonths);
+ go('detail','09990');`);
+ assert.match(run('detail()'),/data-action="to-meat"/);
+ run("save(d=>TanakaGilts.toMeat(d,'09990',today()))");
+ assert.equal(run('liveStock().farmTotal'),run('previous.farmTotal'));
+ assert.equal(run('liveStock().sowCount'),run('previous.sowCount-1'));
+ assert.equal(run('F.meatTotal(state)'),run('meatBefore+1'));
+ assert.equal(run("M.schedules(db,today()).some(l=>l.id==='09990')"),false);
+ assert.throws(()=>run("save(d=>TanakaGilts.toMeat(d,'09990',today()))"));
+ assert.match(run('finishing()'),/元母豚 09990/);
+ run(`save(d=>d.logs.push({...makeLog('肉豚出荷','46'),date:today(),finishingKey:'yard',finishingBefore:F.group(state.finishing.find(r=>r.key==='yard')),yardPigKeys:['transfer-test'],yardIndividuals:1,count:1}))`);
+ assert.equal(run('liveStock().farmTotal'),run('previous.farmTotal-1'));
+ assert.equal(run('F.shipmentSummary(db,today().slice(0,7)).currentTotal'),1);
+ assert.equal(run('JSON.stringify(db.inventoryMonths)===savedMonths'),true);
+ assert.equal(run("M.replay(M.migrate(JSON.parse(localStorage.getItem(KEY)))).sows['09990'].active"),false);
+});

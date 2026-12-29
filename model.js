@@ -13,7 +13,7 @@
     data.cardRestoration=1;return data;
   }
   const STATES=['waiting','family','piglets','empty'];
-  const TYPES=['分娩舎へ移動','移動取り消し','分娩舎内移動','育成舎修正','育成舎から移動','種付け','分娩','離乳','子豚移動','スイムジェン 実施','追記','分娩舎修正','廃豚','現役復帰'];
+  const TYPES=['分娩舎へ移動','移動取り消し','分娩舎内移動','育成舎修正','育成舎から移動','種付け','分娩','離乳','子豚移動','スイムジェン 実施','追記','分娩舎修正','廃豚','現役復帰','肉豚へ変更'];
   const PLANS=[['10月16日',['21','47'],'スイムジェン'],['10月20日',['88'],'分娩予定'],['10月24日',['18'],'スイムジェン'],['10月26日',['51'],'スイムジェン'],['10月28日',['98'],'スイムジェン'],['10月30日',['38'],'スイムジェン']];
   const clone=x=>JSON.parse(JSON.stringify(x));
   // JSON objects may return with a different key order after cloud storage.
@@ -105,6 +105,21 @@
       if(root.TanakaDeaths?.TYPES.includes(l.type)){root.TanakaDeaths.apply(l,{sows,rooms,nursery,finishing});checkRooms(rooms,sows);checkNursery(nursery);if(fin)fin.check(finishing);continue;}
       if(fin?.TYPES.includes(l.type)){fin.apply(l,finishing,nursery);checkRooms(rooms,sows);checkNursery(nursery);continue;}
       const sow=sows[l.id],room=rooms.find(r=>r.key===l.roomKey);
+      if(l.type==='肉豚へ変更'){
+        const pig=finishing.find(r=>r.key==='yard')?.individuals?.find(p=>p.key===l.pigKey);
+        if(!sow?.active||sow.numberPending||!pig||sow.giltRegistration?.yardPigKey!==pig.key||
+           rooms.some(r=>['family','waiting'].includes(r.state)&&r.sowId===l.id)||
+           (pig.registeredSowId&&pig.registeredSowId!==l.id))throw Error('運動場の母豚と個体の対応を確認してください。');
+        sow.active=false;
+        sow.meatTransfer=l.key;
+        sow.cullCandidate=false;
+        pig.kind='肉豚';
+        pig.formerSowId=l.id;
+        delete pig.registeredSowId;
+        fin.check(finishing);
+        continue;
+      }
+      if(sow?.meatTransfer&&l.type==='現役復帰')throw Error('肉豚へ変更した個体は母豚に復帰できません。');
       if(sow?.numberPending&&['種付け','分娩','離乳','分娩舎へ移動'].includes(l.type))throw Error('先に正式な母豚番号を登録してください。');
       if(['分娩舎へ移動','移動取り消し'].includes(l.type)){
         if(!sow||!sow.active||!room)throw Error('移動対象の母豚・管理枠を確認してください。');

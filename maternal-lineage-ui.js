@@ -6,7 +6,7 @@ function queueMaternalInitialization(){
   maternalSeedPromise=maternalSeedPromise||fetch('maternal-lineage-seed.json').then(r=>{if(!r.ok)throw Error('初期データを取得できません。通信を確認してください。');return r.json();});
   maternalSeedPromise.then(seed=>{if(session!==dataSession)return;if(db.maternalLineage===undefined)save(d=>TanakaMaternal.initialize(d,seed));maternalInitializationError='';}).catch(err=>{maternalInitializationError=err.message;maternalSeedPromise=null;toast('系譜を保存できませんでした：'+err.message);if(page==='edit')render();}).finally(()=>{maternalInitializationQueued=false;});
 }
-function maternalStatus(node){return node.sow?(node.sow.numberPending?'育成・番号未設定':node.sow.active?'現役':'廃豚済み'):'過去・未登録';}
+function maternalStatus(node){return node.sow?(node.sow.numberPending?'育成・番号未設定':node.sow.active?'現役':node.sow.meatTransfer?'肉豚へ変更済み':'廃豚済み'):'過去・未登録';}
 function maternalMarkup(roots,selectedId=''){
   const branch=n=>{
     const status=!n.sow?'ancestor':n.sow.numberPending?'pending':n.sow.active?'active':'retired';

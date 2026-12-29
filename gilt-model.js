@@ -5,7 +5,7 @@ const M=root.TanakaModel,clone=M.clone;
 const pending=s=>s?.numberPending===true;
 const isGilt=s=>pending(s)||!!(s?.giltRegistration?.confirmed&&!s.giltMated);
 const replay=M.replay;M.replay=function(data){const state=replay(data);for(const s of Object.values(state.sows))if(s.giltRegistration?.confirmed)s.giltMated=data.logs.some(l=>l.id===s.id&&!l.legacy&&['種付け','分娩'].includes(l.type));return state;};
-function linkedSow(pig,state){if(pig.registeredSowId&&state.sows[pig.registeredSowId])return state.sows[pig.registeredSowId];return Object.values(state.sows).find(s=>s.giltRegistration?.yardPigKey===(pig.pigKey||pig.key))||null;}
+function linkedSow(pig,state){if(pig.registeredSowId&&state.sows[pig.registeredSowId])return state.sows[pig.registeredSowId];return Object.values(state.sows).find(s=>!s.meatTransfer&&s.giltRegistration?.yardPigKey===(pig.pigKey||pig.key))||null;}
 function yardKind(pig,state){const s=linkedSow(pig,state);return s?(isGilt(s)?'育成母豚':'母豚'):['育成母豚','育成母豚候補'].includes(pig.kind)?'育成母豚':'肉豚';}
 function validate(data){
   const keys=new Set(),yard=new Set();
@@ -96,5 +96,24 @@ function restoreConfirmation(data,before,expected){
   Object.keys(data).forEach(k=>delete data[k]);Object.assign(data,clone(before));
 }
 const previous=M.validate;M.validate=function(data){previous(data);validate(data);};
-root.TanakaGilts={nextLabel,ensureYardCards,pending,isGilt,prepareConfirmation,confirmCandidate,restoreConfirmation,linkedSow,yardKind,create,update,assign,validate};
+function meatPig(data,state,id){
+ const s=state.sows[id];
+ if(!s?.active||pending(s)||s.cullCandidate||!s.giltRegistration?.yardPigKey||
+    state.rooms.some(r=>['family','waiting'].includes(r.state)&&r.sowId===id)||
+    root.TanakaNurseryYard?.inNursery(state,id)||
+    data.logs.some(l=>l.id===id&&l.type==='分娩'))return null;
+ const card=root.TanakaSowParity.pages(data,id)[0]?.card;
+ if(!card||Number(card.parity)!==0||card.birthDateActual)return null;
+ return state.finishing.find(r=>r.key==='yard')?.individuals?.find(p=>p.key===s.giltRegistration.yardPigKey&&linkedSow(p,state)===s);
+}
+function toMeat(data,id,date){
+ const state=M.replay(data),pig=meatPig(data,state,id);
+ if(!pig)throw Error('運動場の未経産の母豚を選んでください。');
+ const log={key:M.uid(),type:'肉豚へ変更',id,pigKey:pig.key,date,t:new Date().toISOString(),origin:'operator',note:'運動場で肉豚に変更（出荷は別途記録）'};
+ data.logs.push(log);
+ const after=M.replay(data),F=root.TanakaFinishing;
+ if(after.sows[id].active||F.meatTotal(after)!==F.meatTotal(state)+1)throw Error('肉豚の頭数を確認してください。');
+ return log;
+}
+root.TanakaGilts={meatPig,toMeat,nextLabel,ensureYardCards,pending,isGilt,prepareConfirmation,confirmCandidate,restoreConfirmation,linkedSow,yardKind,create,update,assign,validate};
 })(typeof globalThis!=='undefined'?globalThis:this);
