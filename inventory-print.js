@@ -1,7 +1,7 @@
 'use strict';
 // Print-only projections. Never mutate monthly snapshots, barn records or storage.
 function inventoryPrintControls(){
-  return `<div class="inventory-print-controls"><h3>帳票を印刷</h3><button type="button" class="btn" data-inventory="print" data-print="check">①② 確認用を印刷</button><small>実数の確認用。①確認・修正と②体重別集計を印刷します（A4縦）。</small><button type="button" class="btn secondary" data-inventory="print" data-print="3">③ 提出用を印刷</button><small>①②を見ながら計画を調整した後、出荷計画報告書を印刷します（A4横）。</small><details><summary>①・②を個別に印刷</summary><div class="inventory-print-options">${[[1,'①だけ印刷'],[2,'②だけ印刷']].map(([n,label])=>`<button type="button" class="btn secondary" data-inventory="print" data-print="${n}">${label}</button>`).join('')}</div></details><small>画面の未保存の入力も反映します。印刷操作では保存しません。</small></div>`;
+  return `<div class="inventory-print-controls"><h3>帳票を印刷</h3><button type="button" class="btn" data-inventory="print" data-print="check">①② 確認用を印刷</button><small>実数の確認用。①確認・修正と②体重別集計を印刷します（A4縦）。</small><details><summary>①・②を個別に印刷</summary><div class="inventory-print-options">${[[1,'①だけ印刷'],[2,'②だけ印刷']].map(([n,label])=>`<button type="button" class="btn secondary" data-inventory="print" data-print="${n}">${label}</button>`).join('')}</div></details><small>画面の未保存の入力も反映します。印刷操作では保存しません。</small></div>`;
 }
 function inventoryPrintValue(n){return n===null||n===undefined||n===''?'—':esc(String(n));}
 function inventoryPrintSum(values){const known=values.filter(n=>n!==null&&n!==undefined);return (known.length?known.reduce((a,b)=>a+b,0):'—')+(known.length<values.length?' ※':'');}
